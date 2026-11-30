@@ -11,10 +11,12 @@ export const NAV_ITEMS = [
 ];
 
 export const STATUS_META = {
-  aguardando: { label: 'Aguardando', cls: 'status-aguardando' },
-  preparo: { label: 'Em Preparo', cls: 'status-preparo' },
-  enviado: { label: 'Enviado', cls: 'status-enviado' },
-  concluido: { label: 'Concluído', cls: 'status-concluido' },
+  aguardando: { label: 'Aguardando', cls: 'status-aguardando', code: 1 },
+  em_andamento: { label: 'Em andamento', cls: 'status-preparo', code: 2 },
+  concluido: { label: 'Concluído', cls: 'status-concluido', code: 3 },
+  cancelado: { label: 'Cancelado', cls: 'status-cancelado', code: 4 },
+  preparo: { label: 'Em andamento', cls: 'status-preparo', code: 2 },
+  enviado: { label: 'Enviado', cls: 'status-enviado', code: 2 },
 };
 
 export function getUsuarioLogado() {
@@ -40,6 +42,9 @@ export const state = {
   storeModalOpen: false,
   moreSheetOpen: false,
   logoutModalOpen: false,
+  concludeModalOrderId: null,
+  ordersLoading: false,
+  ordersError: '',
   deferredInstallPrompt: null,
   installDismissed: false,
 };

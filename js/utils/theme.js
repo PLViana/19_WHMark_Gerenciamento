@@ -8,6 +8,19 @@ export const TEMA_PADRAO = {
   cor_destaque: '#111111',
 };
 
+export function normalizarTema(dados) {
+  const origem = dados || {};
+  return {
+    cor_header: COR_HEX.test(origem.cor_header) ? origem.cor_header : TEMA_PADRAO.cor_header,
+    cor_texto_header: COR_HEX.test(origem.cor_texto_header)
+      ? origem.cor_texto_header
+      : TEMA_PADRAO.cor_texto_header,
+    cor_fundo: COR_HEX.test(origem.cor_fundo) ? origem.cor_fundo : TEMA_PADRAO.cor_fundo,
+    cor_texto: COR_HEX.test(origem.cor_texto) ? origem.cor_texto : TEMA_PADRAO.cor_texto,
+    cor_destaque: COR_HEX.test(origem.cor_destaque) ? origem.cor_destaque : TEMA_PADRAO.cor_destaque,
+  };
+}
+
 /* Texto preto ou branco conforme a luminância do fundo */
 export function corContraste(hex) {
   const r = parseInt(hex.substring(1, 3), 16);

@@ -1,8 +1,8 @@
-// Se já houver sessão válida no localStorage, vai direto para o painel
+// Se já houver sessão válida de vendedor no localStorage, vai direto para o painel
 (function () {
     const USUARIO = typeof GET_USUARIO === "function" ? GET_USUARIO() : null;
-    if (USUARIO && USUARIO.id) {
-        window.location.replace("index.html");
+    if (USUARIO && USUARIO.id && USUARIO.tipo === "vendedor") {
+        window.location.replace("painel.html");
     }
 })();
 
@@ -17,15 +17,23 @@ function POST_LOGIN() {
         dataType: "json",
 
         beforeSend: function () {
-            CARREGAR.removeClass("login-error").empty().append("<p>Entrando...</p>");
+            CARREGAR.removeClass("login-error").empty().append("<p>Logando sua conta...</p>");
             FORM.find("button[type='submit']").prop("disabled", true);
         },
 
         success: function (RESPOSTA) {
             if (RESPOSTA.status === "sucesso" && RESPOSTA.dados) {
+                if (RESPOSTA.dados.tipo !== "vendedor") {
+                    CARREGAR.addClass("login-error").text("Acesso permitido apenas para vendedores.");
+                    return;
+                }
+
                 localStorage.setItem("usuario", JSON.stringify(RESPOSTA.dados));
                 CARREGAR.removeClass("login-error").text(RESPOSTA.mensagem || "Login realizado com sucesso!");
-                window.location.href = "index.html";
+
+                setTimeout(function () {
+                    window.location.href = "index.html";
+                }, 1000);
             } else {
                 CARREGAR.addClass("login-error").text(RESPOSTA.mensagem || "Não foi possível realizar o login.");
             }

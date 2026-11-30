@@ -1,9 +1,15 @@
 import { INITIAL_STORES } from './mockData.js';
+import { normalizarTema } from '../utils/theme.js';
+
+function gerarIniciais(nome) {
+  const partes = String(nome || '').trim().split(/\s+/).filter(Boolean);
+  if (partes.length === 0) return 'WM';
+  if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
+  return (partes[0][0] + partes[1][0]).toUpperCase();
+}
 
 /**
  * Helper POST seguindo o padrão WHMark (FormData + API(rota)).
- * Os endpoints de gerenciamento ainda usam mock em memória; basta apontar
- * para os endpoints PHP em api/vendedor/... quando estiverem criados.
  */
 export async function postApi(rota, campos = {}) {
   const form = new FormData();
@@ -19,9 +25,9 @@ export async function postApi(rota, campos = {}) {
 
 export async function fetchUsuarioSessao(idUser) {
   try {
-    const res = await postApi('api/comum/usuario.php', { id_user: idUser });
+    const res = await postApi('api/vendedor/perfil/perfil_vendedor.php', { id_vendedor: idUser });
     if (res && res.status === 'sucesso' && res.dados) {
-      return res.dados;
+      return { ...res.dados, tipo: 'vendedor' };
     }
   } catch {
     // Mantém os dados salvos no localStorage pelo login.php
@@ -29,12 +35,163 @@ export async function fetchUsuarioSessao(idUser) {
   return null;
 }
 
-export async function fetchStores(_idUser) {
-  return JSON.parse(JSON.stringify(INITIAL_STORES));
+export async function fetchLojaVendedor(idVendedor) {
+  if (!idVendedor) return null;
+  try {
+    const res = await postApi('api/vendedor/lojas/loja_vendedor.php', {
+      id_vendedor: idVendedor,
+    });
+    if (res && res.status === 'sucesso' && res.dados) {
+      return res.dados;
+    }
+  } catch {
+    // Fallback para dados locais caso o servidor esteja indisponível
+  }
+  return null;
 }
 
-export async function patchOrderStatus(_idUser, _storeId, _orderId, _nextStatus) {
-  return { status: 'sucesso' };
+function gerarSlug(nome) {
+  const limpo = String(nome || 'minha-loja')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
+  return `loja.vc/${limpo || 'minhaloja'}`;
+}
+
+export async function fetchStores(idUser) {
+  const template = JSON.parse(JSON.stringify(INITIAL_STORES[0]));
+  const resultadoDb = await fetchLojaVendedor(idUser);
+
+  if (resultadoDb) {
+    const listaDb = Array.isArray(resultadoDb) ? resultadoDb : [resultadoDb];
+    const lojasVendedor = listaDb
+      .filter((loja) => loja && loja.id !== undefined && loja.id !== null)
+      .filter((loja) => !loja.id_vendedor || Number(loja.id_vendedor) === Number(idUser))
+      .map((lojaDb) => {
+        const base = JSON.parse(JSON.stringify(template));
+        const nomeLoja = lojaDb.nome || base.name;
+        return {
+          ...base,
+          id: String(lojaDb.id),
+          idVendedor: Number(lojaDb.id_vendedor || idUser),
+          name: nomeLoja,
+          groupName: lojaDb.categoria || lojaDb.especialidade || base.groupName,
+          initials: gerarIniciais(nomeLoja),
+          slug: gerarSlug(nomeLoja),
+          logo: lojaDb.logo || '',
+          tema: normalizarTema(lojaDb),
+          fromDb: true,
+          dbData: lojaDb,
+        };
+      });
+
+    if (lojasVendedor.length > 0) {
+      return lojasVendedor;
+    }
+  }
+
+  return [
+    {
+      ...template,
+      idVendedor: Number(idUser || 0),
+      fromDb: false,
+    },
+  ];
+}
+
+const STATUS_CODE_TO_KEY = {
+  1: 'aguardando',
+  2: 'em_andamento',
+  3: 'concluido',
+  4: 'cancelado',
+};
+
+function formatarDataPedido(dataStr) {
+  if (!dataStr) return '';
+  const normalizada = String(dataStr).replace(' ', 'T');
+  const d = new Date(normalizada);
+  if (Number.isNaN(d.getTime())) return String(dataStr);
+  return d.toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export async function fetchPedidosVendedor(idVendedor, status = 0) {
+  if (!idVendedor) return null;
+  try {
+    const res = await postApi('api/vendedor/pedidos/listar_pedidos.php', {
+      id_vendedor: idVendedor,
+      status,
+    });
+    if (!res || res.status !== 'sucesso' || !res.dados) {
+      return {
+        erro: res?.mensagem || 'Não foi possível carregar os pedidos.',
+      };
+    }
+
+    const dados = res.dados;
+    const pedidos = (dados.pedidos || []).map((p) => {
+      const itensArr = Array.isArray(p.itens) ? p.itens : [];
+      const resumoItens =
+        itensArr.length > 0
+          ? itensArr.map((i) => `${i.quantidade}x ${i.nome}`).join(', ')
+          : 'Sem itens informados';
+      const statusCode = Number(p.status || 1);
+      return {
+        id: `#${p.id}`,
+        rawId: Number(p.id),
+        customer: p.cliente?.nome || 'Cliente removido',
+        items: resumoItens,
+        itensDetalhados: itensArr,
+        total: Number(p.total || 0),
+        statusCode,
+        status: STATUS_CODE_TO_KEY[statusCode] || 'aguardando',
+        observacao: p.observacao || '',
+        formaPagamento: p.forma_pagamento || 'Não informada',
+        data: p.data || '',
+        timeAgo: formatarDataPedido(p.data),
+        deliveryInfo: p.forma_pagamento ? `Pagamento: ${p.forma_pagamento}` : 'Pedido WHMark',
+        fromDb: true,
+      };
+    });
+
+    return {
+      resumo: dados.resumo || { aguardando: 0, em_andamento: 0, concluido: 0, cancelado: 0 },
+      mes: {
+        quantidade: Number(dados.mes?.quantidade || 0),
+        total: Number(dados.mes?.total || 0),
+      },
+      pedidos,
+    };
+  } catch {
+    return { erro: 'Erro ao conectar com o servidor de pedidos.' };
+  }
+}
+
+export async function patchOrderStatus(idVendedor, idPedido, novoStatusCode, codigo = '') {
+  if (!idVendedor || !idPedido) {
+    return { status: 'erro', mensagem: 'Dados do pedido inválidos.' };
+  }
+
+  const campos = {
+    id_vendedor: idVendedor,
+    id_pedido: idPedido,
+    status: novoStatusCode,
+  };
+
+  if (Number(novoStatusCode) === 3) {
+    campos.codigo = String(codigo || '').replace(/\D/g, '');
+  }
+
+  try {
+    return await postApi('api/vendedor/pedidos/atualizar_status_pedido.php', campos);
+  } catch {
+    return { status: 'erro', mensagem: 'Erro ao atualizar status do pedido.' };
+  }
 }
 
 export async function patchStoreOpen(_idUser, _storeId, _isOpen) {
@@ -45,6 +202,36 @@ export async function patchProductAvailability(_idUser, _storeId, _productId, _a
   return { status: 'sucesso' };
 }
 
-export async function patchStoreTheme(_idUser, _storeId, _tema) {
-  return { status: 'sucesso' };
+export async function patchStoreTheme(idUser, store, tema) {
+  const temaSeguro = normalizarTema(tema);
+
+  if (!idUser || !store || !store.dbData) {
+    return { status: 'sucesso', localOnly: true };
+  }
+
+  const d = store.dbData;
+  try {
+    const res = await postApi('api/vendedor/lojas/atualizar_loja.php', {
+      id_vendedor: idUser,
+      nome: d.nome || store.name || 'Minha Loja',
+      especialidade: d.especialidade || 'Geral',
+      categoria: d.categoria || 'Geral',
+      descricao: d.descricao || 'Loja WHMark',
+      cidade: d.cidade || 'Não informada',
+      estado: d.estado || 'PR',
+      bairro: d.bairro || 'Centro',
+      cor_header: temaSeguro.cor_header,
+      cor_texto_header: temaSeguro.cor_texto_header,
+      cor_fundo: temaSeguro.cor_fundo,
+      cor_texto: temaSeguro.cor_texto,
+      cor_destaque: temaSeguro.cor_destaque,
+    });
+
+    if (res && res.status === 'sucesso') {
+      store.dbData = { ...d, ...temaSeguro };
+    }
+    return res;
+  } catch {
+    return { status: 'erro', mensagem: 'Não foi possível salvar o tema no servidor.' };
+  }
 }

@@ -23,8 +23,8 @@ if ($idUser <= 0) {
     resposta(400, 'erro', 'ID do usuário inválido.');
 }
 
-/* 3. Query */
-$sql = "SELECT id, tipo, nome, email, telefone FROM usuarios WHERE id = $idUser LIMIT 1";
+/* 3. Query (somente tabela vendedor) */
+$sql = "SELECT id, nome, email, telefone, documento FROM vendedor WHERE id = $idUser LIMIT 1";
 $res = mysqli_query($conn, $sql);
 
 if (!$res) {
@@ -32,20 +32,21 @@ if (!$res) {
     resposta(500, 'erro', 'Erro ao consultar o banco de dados.');
 }
 
-$usuario = mysqli_fetch_assoc($res);
+$vendedor = mysqli_fetch_assoc($res);
 mysqli_close($conn);
 
-if (!$usuario) {
-    resposta(404, 'erro', 'Usuário não encontrado.');
+if (!$vendedor) {
+    resposta(404, 'erro', 'Vendedor não encontrado.');
 }
 
 /* 4. Resposta */
 $dados = [
-    'id'       => (int) $usuario['id'],
-    'tipo'     => $usuario['tipo'] ?? '',
-    'nome'     => $usuario['nome'] ?? '',
-    'email'    => $usuario['email'] ?? '',
-    'telefone' => $usuario['telefone'] ?? ''
+    'id'        => (int) $vendedor['id'],
+    'tipo'      => 'vendedor',
+    'nome'      => $vendedor['nome'] ?? '',
+    'email'     => $vendedor['email'] ?? '',
+    'telefone'  => $vendedor['telefone'] ?? '',
+    'documento' => $vendedor['documento'] ?? ''
 ];
 
 resposta(200, 'sucesso', 'Usuário carregado com sucesso!', $dados);

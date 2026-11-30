@@ -8,6 +8,7 @@ import { renderFinanceiroPage } from './pages/financeiro.js';
 import { renderPedidosPage } from './pages/pedidos.js';
 import { renderVitrinePage } from './pages/vitrine.js';
 import {
+  fetchPedidosVendedor,
   fetchStores,
   fetchUsuarioSessao,
   patchOrderStatus,
@@ -44,7 +45,7 @@ const PAGE_RENDERERS = {
 
 function garantirSessao() {
   const usuario = getUsuarioLogado();
-  if (!usuario || !usuario.id) {
+  if (!usuario || !usuario.id || usuario.tipo !== 'vendedor') {
     window.location.replace('login.html');
     return null;
   }
@@ -54,9 +55,14 @@ function garantirSessao() {
 
 function syncStoreTheme(store) {
   const cached = temaSalvo(store.id);
-  const tema = cached || store.tema || TEMA_PADRAO;
+  const tema = store.fromDb
+    ? store.tema || cached || TEMA_PADRAO
+    : cached || store.tema || TEMA_PADRAO;
   store.tema = { ...TEMA_PADRAO, ...tema };
   aplicarTema(store.tema);
+  if (store.fromDb) {
+    salvarTema(store.id, store.tema);
+  }
 }
 
 function navigate(route) {
@@ -96,15 +102,47 @@ async function copyStoreLink() {
   }
 }
 
-async function updateOrderStatus(orderId, nextStatus) {
+async function loadOrdersFromDb(silent = false) {
+  if (!state.usuario || !state.usuario.id) return;
   const store = getActiveStore();
-  const order = store.orders.find((o) => o.id === orderId);
-  if (!order) return;
+  if (!store) return;
 
-  order.status = nextStatus;
+  if (!silent) {
+    state.ordersLoading = true;
+    state.ordersError = '';
+    render();
+  }
+
+  const resultado = await fetchPedidosVendedor(state.usuario.id, 0);
+  state.ordersLoading = false;
+
+  if (!resultado || resultado.erro) {
+    state.ordersError = resultado?.erro || 'Não foi possível carregar os pedidos.';
+    render();
+    return;
+  }
+
+  state.ordersError = '';
+  store.orders = resultado.pedidos;
+  store.ordersSummary = resultado.resumo;
+  store.ordersMonth = resultado.mes;
   render();
-  await patchOrderStatus(state.usuario.id, store.id, orderId, nextStatus);
-  showToast(`Pedido ${orderId} atualizado para "${STATUS_META[nextStatus].label}"`);
+}
+
+async function updateOrderStatus(orderId, nextStatusCode, codigo = '') {
+  const numericId = Number(String(orderId).replace(/\D/g, ''));
+  const statusCode = Number(nextStatusCode);
+  if (!numericId || !statusCode) return;
+
+  const res = await patchOrderStatus(state.usuario.id, numericId, statusCode, codigo);
+  if (!res || res.status !== 'sucesso') {
+    showToast(res?.mensagem || 'Não foi possível atualizar o status do pedido.');
+    return;
+  }
+
+  state.concludeModalOrderId = null;
+  showToast(res.mensagem || 'Status do pedido atualizado!');
+  await loadOrdersFromDb(true);
 }
 
 function bindEvents() {
@@ -141,6 +179,7 @@ function bindEvents() {
       state.storeModalOpen = false;
       state.moreSheetOpen = false;
       state.logoutModalOpen = false;
+      state.concludeModalOrderId = null;
       render();
       return;
     }
@@ -177,6 +216,7 @@ function bindEvents() {
       state.storeModalOpen = false;
       state.moreSheetOpen = false;
       state.logoutModalOpen = false;
+      state.concludeModalOrderId = null;
       render();
     } else if (action === 'select-store') {
       state.activeStoreId = actionEl.getAttribute('data-id');
@@ -194,6 +234,22 @@ function bindEvents() {
       await copyStoreLink();
     } else if (action === 'order-status') {
       await updateOrderStatus(actionEl.getAttribute('data-id'), actionEl.getAttribute('data-next'));
+    } else if (action === 'open-conclude-modal') {
+      state.concludeModalOrderId = actionEl.getAttribute('data-id');
+      render();
+      const input = document.getElementById('codigoConclusaoPedido');
+      if (input) input.focus();
+    } else if (action === 'confirm-conclude-order') {
+      const input = document.getElementById('codigoConclusaoPedido');
+      const codigo = (input ? input.value : '').replace(/\D/g, '');
+      if (codigo.length !== 4) {
+        showToast('Digite os 4 números do código do cliente.');
+        if (input) input.focus();
+        return;
+      }
+      await updateOrderStatus(state.concludeModalOrderId, 3, codigo);
+    } else if (action === 'refresh-orders') {
+      await loadOrdersFromDb(false);
     } else if (action === 'filter-orders') {
       state.orderFilter = actionEl.getAttribute('data-filter');
       render();
@@ -201,17 +257,25 @@ function bindEvents() {
       const store = getActiveStore();
       aplicarTema(store.tema);
       salvarTema(store.id, store.tema);
-      await patchStoreTheme(state.usuario.id, store.id, store.tema);
+      const res = await patchStoreTheme(state.usuario.id, store, store.tema);
       render();
-      showToast('Tema salvo e aplicado!');
+      if (res && res.status === 'erro') {
+        showToast(res.mensagem || 'Tema aplicado localmente, mas houve erro ao salvar no banco.');
+      } else {
+        showToast('Tema salvo e aplicado!');
+      }
     } else if (action === 'reset-theme') {
       const store = getActiveStore();
       store.tema = { ...TEMA_PADRAO };
       aplicarTema(store.tema);
       salvarTema(store.id, store.tema);
-      await patchStoreTheme(state.usuario.id, store.id, store.tema);
+      const res = await patchStoreTheme(state.usuario.id, store, store.tema);
       render();
-      showToast('Tema padrão WHMark restaurado');
+      if (res && res.status === 'erro') {
+        showToast(res.mensagem || 'Tema padrão aplicado localmente, mas houve erro ao salvar no banco.');
+      } else {
+        showToast('Tema padrão WHMark restaurado');
+      }
     } else if (action === 'toast') {
       state.storeModalOpen = false;
       render();
@@ -285,6 +349,9 @@ async function init() {
   bindEvents();
   registerServiceWorker();
   render();
+
+  // Carrega pedidos reais da loja do vendedor no banco
+  loadOrdersFromDb(false);
 
   // Sincroniza em segundo plano com a API para garantir o nome atualizado do usuário logado
   const usuarioAtualizado = await fetchUsuarioSessao(state.usuario.id);

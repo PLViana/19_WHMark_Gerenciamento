@@ -31,8 +31,8 @@ if (!filter_var($emailBruto, FILTER_VALIDATE_EMAIL)) {
 /* 3. Sanitização */
 $email = limpar($conn, $emailBruto);
 
-/* 4. Query */
-$sql = "SELECT id, tipo, nome, email, telefone, senha FROM usuarios WHERE email = '$email' LIMIT 1";
+/* 4. Query (somente tabela vendedor) */
+$sql = "SELECT id, nome, email, telefone, documento, senha FROM vendedor WHERE email = '$email' LIMIT 1";
 $res = mysqli_query($conn, $sql);
 
 if (!$res) {
@@ -40,20 +40,21 @@ if (!$res) {
     resposta(500, 'erro', 'Erro ao consultar o banco de dados.');
 }
 
-$usuario = mysqli_fetch_assoc($res);
+$vendedor = mysqli_fetch_assoc($res);
 mysqli_close($conn);
 
-if (!$usuario || !password_verify($senhaBruta, $usuario['senha'])) {
+if (!$vendedor || !password_verify($senhaBruta, $vendedor['senha'])) {
     resposta(401, 'erro', 'E-mail ou senha inválidos.');
 }
 
 /* 5. Resposta */
 $dados = [
-    'id'       => (int) $usuario['id'],
-    'tipo'     => $usuario['tipo'] ?? '',
-    'nome'     => $usuario['nome'] ?? '',
-    'email'    => $usuario['email'] ?? '',
-    'telefone' => $usuario['telefone'] ?? ''
+    'id'        => (int) $vendedor['id'],
+    'tipo'      => 'vendedor',
+    'nome'      => $vendedor['nome'] ?? '',
+    'email'     => $vendedor['email'] ?? '',
+    'telefone'  => $vendedor['telefone'] ?? '',
+    'documento' => $vendedor['documento'] ?? ''
 ];
 
 resposta(200, 'sucesso', 'Login realizado com sucesso!', $dados);

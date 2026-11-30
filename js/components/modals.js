@@ -5,27 +5,42 @@ export function renderModals(store) {
   let html = '';
 
   if (state.storeModalOpen) {
+    const idVendedorAtivo = Number(state.usuario?.id || 0);
+    const lojasDoVendedor = state.stores.filter(
+      (s) => s.fromDb && Number(s.idVendedor) === idVendedorAtivo
+    );
+
     html += `
       <div class="modal-backdrop" data-backdrop="true">
         <div class="modal-card aparecer">
           <div class="modal-header">Alternar Empresa</div>
           <div style="padding:8px;display:flex;flex-direction:column;gap:4px">
-            ${state.stores
-              .map((s) => {
-                const selected = s.id === store.id;
-                return `
+            ${
+              lojasDoVendedor.length > 0
+                ? lojasDoVendedor
+                    .map((s) => {
+                      const selected = s.id === store.id;
+                      const subtitulo =
+                        s.dbData && s.dbData.cidade
+                          ? `${s.dbData.cidade}${s.dbData.estado ? ` - ${s.dbData.estado}` : ''}`
+                          : s.slug;
+                      return `
                   <button class="store-option ${selected ? 'active' : ''}" data-action="select-store" data-id="${s.id}">
                     <span class="compact-store-avatar" style="background:${selected ? '#fff' : '#111'};color:${selected ? '#111' : '#fff'}">
                       ${escapeHtml(s.initials)}
                     </span>
                     <div style="flex:1;min-width:0">
                       <strong style="display:block;font-size:14px">${escapeHtml(s.name)}</strong>
-                      <span style="font-size:12px;opacity:0.7">${escapeHtml(s.slug)}</span>
+                      <span style="font-size:12px;opacity:0.7">${escapeHtml(subtitulo)}</span>
                     </div>
                     ${selected ? `<i data-lucide="check" width="16" height="16"></i>` : ''}
                   </button>`;
-              })
-              .join('')}
+                    })
+                    .join('')
+                : `<div style="padding:16px 12px;text-align:center;font-size:13px;color:var(--cor-texto-suave)">
+                    Nenhuma loja vinculada a este vendedor.
+                  </div>`
+            }
           </div>
           <div style="border-top:1px solid var(--cor-divisor);padding:8px">
             <button class="store-option" data-action="toast" data-msg="Cadastro de nova loja em breve">
@@ -90,6 +105,34 @@ export function renderModals(store) {
           <div style="display:flex;gap:10px;margin-top:20px">
             <button class="btn btn-neutro" style="height:44px;font-size:14px" data-action="close-modals">Cancelar</button>
             <button class="btn btn-perigo" style="height:44px;font-size:14px" data-action="confirm-logout">Sair da conta</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  if (state.concludeModalOrderId) {
+    html += `
+      <div class="modal-backdrop" data-backdrop="true">
+        <div class="modal-card aparecer" style="padding:24px;text-align:center">
+          <h3 style="font-size:18px;font-weight:700">Concluir Pedido #${escapeHtml(String(state.concludeModalOrderId))}</h3>
+          <p style="font-size:13px;color:var(--cor-texto-suave);margin-top:6px;margin-bottom:16px">
+            Peça ao cliente os 4 últimos números do telefone (código exibido em "Meus pedidos").
+          </p>
+          <div class="input-group" style="margin-bottom:16px">
+            <label for="codigoConclusaoPedido">Código de confirmação (4 dígitos)</label>
+            <input
+              type="text"
+              id="codigoConclusaoPedido"
+              inputmode="numeric"
+              maxlength="4"
+              placeholder="0000"
+              autocomplete="off"
+              style="text-align:center;font-size:20px;font-weight:700;letter-spacing:6px"
+            />
+          </div>
+          <div style="display:flex;gap:10px">
+            <button class="btn btn-neutro" style="height:44px;font-size:14px" data-action="close-modals">Cancelar</button>
+            <button class="btn" style="height:44px;font-size:14px" data-action="confirm-conclude-order">Confirmar</button>
           </div>
         </div>
       </div>`;
