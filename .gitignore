@@ -1,0 +1,8 @@
+# Arquivos compactados / backups
+*.zip
+
+# Sistema operacional / editores
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/

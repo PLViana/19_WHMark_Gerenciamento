@@ -1,0 +1,302 @@
+import { renderAppShell } from './components/layout.js';
+import { renderModals } from './components/modals.js';
+import { renderAgendaPage } from './pages/agenda.js';
+import { renderCatalogoPage } from './pages/catalogo.js';
+import { renderConfiguracoesPage } from './pages/configuracoes.js';
+import { renderDashboardPage } from './pages/dashboard.js';
+import { renderFinanceiroPage } from './pages/financeiro.js';
+import { renderPedidosPage } from './pages/pedidos.js';
+import { renderVitrinePage } from './pages/vitrine.js';
+import {
+  fetchStores,
+  fetchUsuarioSessao,
+  patchOrderStatus,
+  patchProductAvailability,
+  patchStoreOpen,
+  patchStoreTheme,
+} from './services/api.js';
+import {
+  getActiveStore,
+  getUsuarioLogado,
+  parseRouteFromHash,
+  state,
+  STATUS_META,
+} from './state/store.js';
+import {
+  aplicarTema,
+  COR_HEX,
+  corContraste,
+  salvarTema,
+  TEMA_PADRAO,
+  temaSalvo,
+} from './utils/theme.js';
+import { showToast } from './utils/toast.js';
+
+const PAGE_RENDERERS = {
+  'visao-geral': renderDashboardPage,
+  pedidos: renderPedidosPage,
+  catalogo: renderCatalogoPage,
+  agenda: renderAgendaPage,
+  financeiro: renderFinanceiroPage,
+  vitrine: renderVitrinePage,
+  configuracoes: renderConfiguracoesPage,
+};
+
+function garantirSessao() {
+  const usuario = getUsuarioLogado();
+  if (!usuario || !usuario.id) {
+    window.location.replace('login.html');
+    return null;
+  }
+  state.usuario = usuario;
+  return usuario;
+}
+
+function syncStoreTheme(store) {
+  const cached = temaSalvo(store.id);
+  const tema = cached || store.tema || TEMA_PADRAO;
+  store.tema = { ...TEMA_PADRAO, ...tema };
+  aplicarTema(store.tema);
+}
+
+function navigate(route) {
+  state.route = route;
+  state.moreSheetOpen = false;
+  if (window.location.hash !== `#/${route}`) {
+    window.location.hash = `#/${route}`;
+  } else {
+    render();
+  }
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function render() {
+  if (!garantirSessao()) return;
+
+  const root = document.getElementById('app');
+  const store = getActiveStore();
+  aplicarTema(store.tema);
+
+  const renderPage = PAGE_RENDERERS[state.route] || renderDashboardPage;
+  const pageHtml = renderPage(store);
+  const modalsHtml = renderModals(store);
+
+  root.innerHTML = renderAppShell(store, pageHtml, modalsHtml);
+  if (window.lucide) window.lucide.createIcons();
+}
+
+async function copyStoreLink() {
+  const store = getActiveStore();
+  const url = `https://${store.slug}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast(`Link copiado: ${store.slug}`);
+  } catch {
+    showToast(`Link da vitrine: ${store.slug}`);
+  }
+}
+
+async function updateOrderStatus(orderId, nextStatus) {
+  const store = getActiveStore();
+  const order = store.orders.find((o) => o.id === orderId);
+  if (!order) return;
+
+  order.status = nextStatus;
+  render();
+  await patchOrderStatus(state.usuario.id, store.id, orderId, nextStatus);
+  showToast(`Pedido ${orderId} atualizado para "${STATUS_META[nextStatus].label}"`);
+}
+
+function bindEvents() {
+  document.addEventListener('input', (event) => {
+    const key = event.target.getAttribute('data-theme-key');
+    if (!key) return;
+    const hex = event.target.value;
+    if (!COR_HEX.test(hex)) return;
+
+    const store = getActiveStore();
+    store.tema = { ...TEMA_PADRAO, ...store.tema, [key]: hex };
+
+    const hexLabel = document.querySelector(`[data-hex-for="${key}"]`);
+    if (hexLabel) hexLabel.textContent = hex;
+
+    const preview = document.getElementById('themePreview');
+    if (preview) {
+      const cssVarMap = {
+        cor_header: '--tema-header',
+        cor_texto_header: '--tema-texto-header',
+        cor_fundo: '--tema-fundo',
+        cor_texto: '--tema-texto',
+        cor_destaque: '--tema-destaque',
+      };
+      preview.style.setProperty(cssVarMap[key], hex);
+      if (key === 'cor_destaque') {
+        preview.style.setProperty('--tema-texto-destaque', corContraste(hex));
+      }
+    }
+  });
+
+  document.addEventListener('click', async (event) => {
+    if (event.target.hasAttribute && event.target.hasAttribute('data-backdrop')) {
+      state.storeModalOpen = false;
+      state.moreSheetOpen = false;
+      state.logoutModalOpen = false;
+      render();
+      return;
+    }
+
+    const navTarget = event.target.closest('[data-nav]');
+    if (navTarget) {
+      navigate(navTarget.getAttribute('data-nav'));
+      return;
+    }
+
+    const actionEl = event.target.closest('[data-action]');
+    if (!actionEl) return;
+
+    const action = actionEl.getAttribute('data-action');
+    if (action === 'open-store-modal') {
+      state.storeModalOpen = true;
+      render();
+    } else if (action === 'open-more-sheet') {
+      state.moreSheetOpen = true;
+      render();
+    } else if (action === 'request-logout') {
+      state.logoutModalOpen = true;
+      render();
+    } else if (action === 'confirm-logout') {
+      state.logoutModalOpen = false;
+      if (typeof window.SAIR === 'function') {
+        window.SAIR();
+      } else {
+        localStorage.removeItem('loja');
+        localStorage.removeItem('usuario');
+        window.top.location = 'login.html';
+      }
+    } else if (action === 'close-modals') {
+      state.storeModalOpen = false;
+      state.moreSheetOpen = false;
+      state.logoutModalOpen = false;
+      render();
+    } else if (action === 'select-store') {
+      state.activeStoreId = actionEl.getAttribute('data-id');
+      state.storeModalOpen = false;
+      state.expandedOrderId = null;
+      localStorage.setItem('loja', state.activeStoreId);
+      syncStoreTheme(getActiveStore());
+      render();
+      showToast(`Loja alternada para ${getActiveStore().name}`);
+    } else if (action === 'toggle-order-detail') {
+      const id = actionEl.getAttribute('data-id');
+      state.expandedOrderId = state.expandedOrderId === id ? null : id;
+      render();
+    } else if (action === 'copy-link') {
+      await copyStoreLink();
+    } else if (action === 'order-status') {
+      await updateOrderStatus(actionEl.getAttribute('data-id'), actionEl.getAttribute('data-next'));
+    } else if (action === 'filter-orders') {
+      state.orderFilter = actionEl.getAttribute('data-filter');
+      render();
+    } else if (action === 'save-theme') {
+      const store = getActiveStore();
+      aplicarTema(store.tema);
+      salvarTema(store.id, store.tema);
+      await patchStoreTheme(state.usuario.id, store.id, store.tema);
+      render();
+      showToast('Tema salvo e aplicado!');
+    } else if (action === 'reset-theme') {
+      const store = getActiveStore();
+      store.tema = { ...TEMA_PADRAO };
+      aplicarTema(store.tema);
+      salvarTema(store.id, store.tema);
+      await patchStoreTheme(state.usuario.id, store.id, store.tema);
+      render();
+      showToast('Tema padrão WHMark restaurado');
+    } else if (action === 'toast') {
+      state.storeModalOpen = false;
+      render();
+      showToast(actionEl.getAttribute('data-msg') || '');
+    } else if (action === 'install-pwa' && state.deferredInstallPrompt) {
+      state.deferredInstallPrompt.prompt();
+      const { outcome } = await state.deferredInstallPrompt.userChoice;
+      state.deferredInstallPrompt = null;
+      render();
+      if (outcome === 'accepted') showToast('WHMark instalado na tela inicial!');
+    } else if (action === 'dismiss-install') {
+      state.installDismissed = true;
+      render();
+    }
+  });
+
+  document.addEventListener('change', async (event) => {
+    const action = event.target.getAttribute('data-action');
+    if (!action) return;
+
+    const store = getActiveStore();
+    if (action === 'toggle-store') {
+      store.isOpen = event.target.checked;
+      render();
+      await patchStoreOpen(state.usuario.id, store.id, store.isOpen);
+    } else if (action === 'toggle-product') {
+      const productId = event.target.getAttribute('data-id');
+      const product = store.products.find((p) => p.id === productId);
+      if (product) {
+        product.available = event.target.checked;
+        render();
+        await patchProductAvailability(state.usuario.id, store.id, productId, product.available);
+      }
+    } else if (action === 'toggle-auto-accept') {
+      state.autoAccept = event.target.checked;
+    } else if (action === 'toggle-sound') {
+      state.soundAlerts = event.target.checked;
+    }
+  });
+
+  window.addEventListener('hashchange', () => {
+    state.route = parseRouteFromHash();
+    render();
+  });
+
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    state.deferredInstallPrompt = event;
+    render();
+  });
+}
+
+function registerServiceWorker() {
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
+}
+
+async function init() {
+  if (!garantirSessao()) return;
+
+  state.stores = await fetchStores(state.usuario.id);
+  const lojaSalva = localStorage.getItem('loja');
+  const existe = state.stores.some((s) => s.id === lojaSalva);
+  state.activeStoreId = existe ? lojaSalva : state.stores[0].id;
+  state.route = parseRouteFromHash();
+
+  syncStoreTheme(getActiveStore());
+  bindEvents();
+  registerServiceWorker();
+  render();
+
+  // Sincroniza em segundo plano com a API para garantir o nome atualizado do usuário logado
+  const usuarioAtualizado = await fetchUsuarioSessao(state.usuario.id);
+  if (usuarioAtualizado) {
+    state.usuario = usuarioAtualizado;
+    try {
+      localStorage.setItem('usuario', JSON.stringify(usuarioAtualizado));
+    } catch {
+      // Sem acesso ao localStorage
+    }
+    render();
+  }
+}
+
+init();
