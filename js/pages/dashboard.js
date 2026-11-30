@@ -1,10 +1,69 @@
 import { renderOrdersCard } from '../components/ordersCard.js';
 import { renderStoreLinkWidget } from '../components/storeLinkWidget.js';
 import { getPendingCount } from '../state/store.js';
-import { escapeHtml } from '../utils/format.js';
+import { escapeHtml, formatCurrency } from '../utils/format.js';
+
+function buildDashboardKpis(store) {
+  const totais = store.financeTotals || { hoje: 0, semana: 0, mes: 0, vendasMes: 0 };
+  const resumo = store.ordersSummary || {
+    aguardando: (store.orders || []).filter((o) => o.status === 'aguardando').length,
+    em_andamento: (store.orders || []).filter((o) => o.status === 'em_andamento').length,
+    concluido: (store.orders || []).filter((o) => o.status === 'concluido').length,
+    cancelado: (store.orders || []).filter((o) => o.status === 'cancelado').length,
+  };
+
+  const totalPedidos =
+    resumo.aguardando + resumo.em_andamento + resumo.concluido + resumo.cancelado;
+
+  const vendasMes = Number(totais.vendasMes || 0);
+  const ticketMedio = vendasMes > 0 ? Number(totais.mes || 0) / vendasMes : 0;
+
+  const cart = store.cartMetrics || {
+    totalUnidades: 0,
+    produtosDistintos: 0,
+    clientes: 0,
+    disponivel: false,
+  };
+
+  return [
+    {
+      id: 'revenue',
+      label: 'Faturamento Hoje',
+      value: formatCurrency(totais.hoje),
+      diff: formatCurrency(totais.mes),
+      context: 'no mês',
+      icon: 'dollar-sign',
+    },
+    {
+      id: 'orders',
+      label: 'Pedidos Realizados',
+      value: String(totalPedidos),
+      diff: `${resumo.concluido} ${resumo.concluido === 1 ? 'concluído' : 'concluídos'}`,
+      context: `${resumo.aguardando} aguardando`,
+      icon: 'shopping-bag',
+    },
+    {
+      id: 'ticket',
+      label: 'Ticket Médio',
+      value: formatCurrency(ticketMedio),
+      diff: `${vendasMes} ${vendasMes === 1 ? 'venda' : 'vendas'}`,
+      context: 'neste mês',
+      icon: 'trending-up',
+    },
+    {
+      id: 'cart',
+      label: 'Nos Carrinhos',
+      value: String(cart.totalUnidades),
+      diff: `${cart.clientes} ${cart.clientes === 1 ? 'cliente' : 'clientes'}`,
+      context: `${cart.produtosDistintos} ${cart.produtosDistintos === 1 ? 'produto' : 'produtos'}`,
+      icon: 'shopping-cart',
+    },
+  ];
+}
 
 export function renderDashboardPage(store) {
   const pending = getPendingCount(store);
+  const kpis = buildDashboardKpis(store);
 
   return `
     ${
@@ -21,7 +80,7 @@ export function renderDashboardPage(store) {
     }
 
     <section class="kpi-grid">
-      ${store.kpis
+      ${kpis
         .map(
           (kpi) => `
           <div class="card card-hover kpi-card">

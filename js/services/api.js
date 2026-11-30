@@ -198,6 +198,189 @@ export async function patchStoreOpen(_idUser, _storeId, _isOpen) {
   return { status: 'sucesso' };
 }
 
+export async function fetchCategoriasProdutos() {
+  try {
+    const res = await postApi('api/comum/categorias_produtos.php', {});
+    if (res && res.status === 'sucesso' && Array.isArray(res.dados)) {
+      return res.dados.map((c) => ({
+        id: Number(c.id),
+        nome: c.nome || '',
+      }));
+    }
+  } catch {
+    // Sem categorias carregadas
+  }
+  return [];
+}
+
+export async function fetchProdutosVendedor(idVendedor) {
+  if (!idVendedor) return null;
+  try {
+    const res = await postApi('api/vendedor/produtos/listar_produtos.php', {
+      id_vendedor: idVendedor,
+    });
+    if (!res || res.status !== 'sucesso' || !Array.isArray(res.dados)) {
+      return {
+        erro: res?.mensagem || 'Não foi possível carregar os produtos.',
+      };
+    }
+
+    const produtos = res.dados.map((p) => {
+      const imagemRel = p.imagem || '';
+      const imageUrl =
+        imagemRel && typeof window.API === 'function' ? window.API(imagemRel) : imagemRel;
+      return {
+        id: String(p.id),
+        rawId: Number(p.id),
+        idCategoria: Number(p.id_categoria || 0),
+        category: p.categoria || 'Sem categoria',
+        name: p.nome || '',
+        price: Number(p.valor || 0),
+        description: p.descricao || '',
+        specification: p.especificacao || '',
+        image: imagemRel,
+        imageUrl,
+        duration:
+          p.duracao !== null && p.duracao !== undefined && p.duracao !== ''
+            ? Number(p.duracao)
+            : null,
+        stockLabel: p.descricao || '',
+        available: true,
+        fromDb: true,
+      };
+    });
+
+    return { produtos };
+  } catch {
+    return { erro: 'Erro ao conectar com o servidor de produtos.' };
+  }
+}
+
+export async function saveProdutoVendedor(formData, isEdit = false) {
+  const rota = isEdit
+    ? 'api/vendedor/produtos/atualizar_produto.php'
+    : 'api/vendedor/produtos/criar_produto.php';
+  const url = typeof window.API === 'function' ? window.API(rota) : rota;
+  try {
+    const resposta = await fetch(url, { method: 'POST', body: formData });
+    return await resposta.json();
+  } catch {
+    return { status: 'erro', mensagem: 'Erro ao salvar o produto no servidor.' };
+  }
+}
+
+export async function deleteProdutoVendedor(idVendedor, idProduto) {
+  if (!idVendedor || !idProduto) {
+    return { status: 'erro', mensagem: 'Produto inválido.' };
+  }
+  try {
+    return await postApi('api/vendedor/produtos/excluir_produto.php', {
+      id_vendedor: idVendedor,
+      id_produto: idProduto,
+    });
+  } catch {
+    return { status: 'erro', mensagem: 'Erro ao excluir o produto no servidor.' };
+  }
+}
+
+export async function fetchHorariosVendedor(idVendedor) {
+  if (!idVendedor) return null;
+  try {
+    const res = await postApi('api/vendedor/lojas/listar_horarios.php', {
+      id_vendedor: idVendedor,
+    });
+    if (!res || res.status !== 'sucesso' || !res.dados) {
+      return {
+        erro: res?.mensagem || 'Não foi possível carregar os horários.',
+      };
+    }
+    return {
+      categoria: res.dados.categoria || '',
+      horarios: Array.isArray(res.dados.horarios) ? res.dados.horarios : [],
+    };
+  } catch {
+    return { erro: 'Erro ao conectar com o servidor de horários.' };
+  }
+}
+
+export async function saveHorariosVendedor(idVendedor, horarios) {
+  if (!idVendedor) {
+    return { status: 'erro', mensagem: 'Vendedor inválido.' };
+  }
+  try {
+    return await postApi('api/vendedor/lojas/salvar_horarios.php', {
+      id_vendedor: idVendedor,
+      horarios: JSON.stringify(horarios),
+    });
+  } catch {
+    return { status: 'erro', mensagem: 'Erro ao salvar os horários no servidor.' };
+  }
+}
+
+export async function fetchMovimentacoesVendedor(idVendedor) {
+  if (!idVendedor) return null;
+  try {
+    const res = await postApi('api/vendedor/financeiro/listar_movimentacoes.php', {
+      id_vendedor: idVendedor,
+    });
+    if (!res || res.status !== 'sucesso' || !res.dados) {
+      return {
+        erro: res?.mensagem || 'Não foi possível carregar as movimentações.',
+      };
+    }
+
+    const dados = res.dados;
+    const totais = dados.totais || {};
+    const movimentacoes = (dados.movimentacoes || []).map((m) => ({
+      id: Number(m.id),
+      idPedido: m.id_pedido !== null && m.id_pedido !== undefined ? Number(m.id_pedido) : null,
+      tipo: Number(m.tipo || 1),
+      valor: Number(m.valor || 0),
+      descricao: m.descricao || (m.id_pedido ? `Pedido nº ${m.id_pedido}` : 'Movimentação'),
+      formaPagamento: m.forma_pagamento || '',
+      data: m.data || '',
+      dataFormatada: formatarDataPedido(m.data),
+    }));
+
+    return {
+      totais: {
+        hoje: Number(totais.hoje || 0),
+        semana: Number(totais.semana || 0),
+        mes: Number(totais.mes || 0),
+        vendasMes: Number(totais.vendas_mes || 0),
+      },
+      movimentacoes,
+    };
+  } catch {
+    return { erro: 'Erro ao conectar com o servidor financeiro.' };
+  }
+}
+
+export async function fetchProdutosNoCarrinho(idVendedor) {
+  if (!idVendedor) return null;
+  try {
+    const res = await postApi('api/vendedor/produtos/produtos_no_carrinho.php', {
+      id_vendedor: idVendedor,
+    });
+    if (res && res.status === 'sucesso' && res.dados) {
+      return {
+        totalUnidades: Number(res.dados.total_unidades || 0),
+        produtosDistintos: Number(res.dados.produtos_distintos || 0),
+        clientes: Number(res.dados.clientes || 0),
+        disponivel: true,
+      };
+    }
+  } catch {
+    // Endpoint ainda não publicado no servidor remoto
+  }
+  return {
+    totalUnidades: 0,
+    produtosDistintos: 0,
+    clientes: 0,
+    disponivel: false,
+  };
+}
+
 export async function patchProductAvailability(_idUser, _storeId, _productId, _available) {
   return { status: 'sucesso' };
 }

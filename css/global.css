@@ -340,6 +340,15 @@ html.tema .card {
   padding: 14px;
 }
 
+.item-img {
+  flex-shrink: 0;
+  width: 72px;
+  height: 72px;
+  border-radius: var(--raio-lg);
+  object-fit: cover;
+  background-color: rgba(128, 128, 128, 0.2);
+}
+
 .item-linha.expandivel::after {
   content: "";
   flex-shrink: 0;

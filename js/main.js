@@ -8,13 +8,21 @@ import { renderFinanceiroPage } from './pages/financeiro.js';
 import { renderPedidosPage } from './pages/pedidos.js';
 import { renderVitrinePage } from './pages/vitrine.js';
 import {
+  deleteProdutoVendedor,
+  fetchCategoriasProdutos,
+  fetchHorariosVendedor,
+  fetchMovimentacoesVendedor,
   fetchPedidosVendedor,
+  fetchProdutosNoCarrinho,
+  fetchProdutosVendedor,
   fetchStores,
   fetchUsuarioSessao,
   patchOrderStatus,
   patchProductAvailability,
   patchStoreOpen,
   patchStoreTheme,
+  saveHorariosVendedor,
+  saveProdutoVendedor,
 } from './services/api.js';
 import {
   getActiveStore,
@@ -129,6 +137,104 @@ async function loadOrdersFromDb(silent = false) {
   render();
 }
 
+async function loadProductsFromDb(silent = false) {
+  if (!state.usuario || !state.usuario.id) return;
+  const store = getActiveStore();
+  if (!store) return;
+
+  if (!silent) {
+    state.productsLoading = true;
+    state.productsError = '';
+    render();
+  }
+
+  const [resultado, categorias] = await Promise.all([
+    fetchProdutosVendedor(state.usuario.id),
+    state.productCategories.length > 0
+      ? Promise.resolve(state.productCategories)
+      : fetchCategoriasProdutos(),
+  ]);
+
+  state.productsLoading = false;
+  if (Array.isArray(categorias) && categorias.length > 0) {
+    state.productCategories = categorias;
+  }
+
+  if (!resultado || resultado.erro) {
+    state.productsError = resultado?.erro || 'Não foi possível carregar o catálogo.';
+    render();
+    return;
+  }
+
+  state.productsError = '';
+  store.products = resultado.produtos;
+  render();
+}
+
+async function loadScheduleFromDb(silent = false) {
+  if (!state.usuario || !state.usuario.id) return;
+  const store = getActiveStore();
+  if (!store) return;
+
+  if (!silent) {
+    state.scheduleLoading = true;
+    state.scheduleError = '';
+    render();
+  }
+
+  const resultado = await fetchHorariosVendedor(state.usuario.id);
+  state.scheduleLoading = false;
+
+  if (!resultado || resultado.erro) {
+    state.scheduleError = resultado?.erro || 'Não foi possível carregar os horários.';
+    render();
+    return;
+  }
+
+  state.scheduleError = '';
+  store.horarios = resultado.horarios;
+  store.scheduleCategory = resultado.categoria;
+  render();
+}
+
+async function loadFinanceFromDb(silent = false) {
+  if (!state.usuario || !state.usuario.id) return;
+  const store = getActiveStore();
+  if (!store) return;
+
+  if (!silent) {
+    state.financeLoading = true;
+    state.financeError = '';
+    render();
+  }
+
+  const resultado = await fetchMovimentacoesVendedor(state.usuario.id);
+  state.financeLoading = false;
+
+  if (!resultado || resultado.erro) {
+    state.financeError = resultado?.erro || 'Não foi possível carregar as movimentações.';
+    render();
+    return;
+  }
+
+  state.financeError = '';
+  store.financeTotals = resultado.totais;
+  store.movimentacoes = resultado.movimentacoes;
+  render();
+}
+
+async function loadCartMetricsFromDb() {
+  if (!state.usuario || !state.usuario.id) return;
+  const store = getActiveStore();
+  if (!store) return;
+
+  const cartMetrics = await fetchProdutosNoCarrinho(state.usuario.id);
+  if (!cartMetrics) return;
+
+  store.cartMetrics = cartMetrics;
+  render();
+}
+
 async function updateOrderStatus(orderId, nextStatusCode, codigo = '') {
   const numericId = Number(String(orderId).replace(/\D/g, ''));
   const statusCode = Number(nextStatusCode);
@@ -143,6 +249,9 @@ async function updateOrderStatus(orderId, nextStatusCode, codigo = '') {
   state.concludeModalOrderId = null;
   showToast(res.mensagem || 'Status do pedido atualizado!');
   await loadOrdersFromDb(true);
+  if (statusCode === 3) {
+    await loadFinanceFromDb(true);
+  }
 }
 
 function bindEvents() {
@@ -180,6 +289,9 @@ function bindEvents() {
       state.moreSheetOpen = false;
       state.logoutModalOpen = false;
       state.concludeModalOrderId = null;
+      state.productModalMode = null;
+      state.editingProductId = null;
+      state.deleteProductModalId = null;
       render();
       return;
     }
@@ -217,6 +329,9 @@ function bindEvents() {
       state.moreSheetOpen = false;
       state.logoutModalOpen = false;
       state.concludeModalOrderId = null;
+      state.productModalMode = null;
+      state.editingProductId = null;
+      state.deleteProductModalId = null;
       render();
     } else if (action === 'select-store') {
       state.activeStoreId = actionEl.getAttribute('data-id');
@@ -250,6 +365,48 @@ function bindEvents() {
       await updateOrderStatus(state.concludeModalOrderId, 3, codigo);
     } else if (action === 'refresh-orders') {
       await loadOrdersFromDb(false);
+    } else if (action === 'refresh-products') {
+      await loadProductsFromDb(false);
+    } else if (action === 'refresh-schedule') {
+      await loadScheduleFromDb(false);
+    } else if (action === 'refresh-finance') {
+      await loadFinanceFromDb(false);
+    } else if (action === 'toggle-edit-schedule') {
+      state.scheduleEditing = !state.scheduleEditing;
+      render();
+    } else if (action === 'toggle-product-detail') {
+      const id = actionEl.getAttribute('data-id');
+      state.expandedProductId = state.expandedProductId === id ? null : id;
+      render();
+    } else if (action === 'open-create-product') {
+      if (state.productCategories.length === 0) {
+        state.productCategories = await fetchCategoriasProdutos();
+      }
+      state.productModalMode = 'create';
+      state.editingProductId = null;
+      render();
+    } else if (action === 'open-edit-product') {
+      if (state.productCategories.length === 0) {
+        state.productCategories = await fetchCategoriasProdutos();
+      }
+      state.productModalMode = 'edit';
+      state.editingProductId = actionEl.getAttribute('data-id');
+      render();
+    } else if (action === 'open-delete-product') {
+      state.deleteProductModalId = actionEl.getAttribute('data-id');
+      render();
+    } else if (action === 'confirm-delete-product') {
+      const idProd = Number(state.deleteProductModalId);
+      if (!idProd) return;
+      const res = await deleteProdutoVendedor(state.usuario.id, idProd);
+      state.deleteProductModalId = null;
+      if (!res || res.status !== 'sucesso') {
+        render();
+        showToast(res?.mensagem || 'Não foi possível excluir o produto.');
+        return;
+      }
+      showToast(res.mensagem || 'Produto excluído!');
+      await loadProductsFromDb(true);
     } else if (action === 'filter-orders') {
       state.orderFilter = actionEl.getAttribute('data-filter');
       render();
@@ -316,6 +473,70 @@ function bindEvents() {
     }
   });
 
+  document.addEventListener('submit', async (event) => {
+    const form = event.target;
+    if (!form) return;
+
+    if (form.id === 'formHorarios') {
+      event.preventDefault();
+      const btn = document.getElementById('btnSalvarHorarios');
+      if (btn) btn.disabled = true;
+
+      const horarios = [];
+      for (let dia = 0; dia <= 6; dia++) {
+        const ativo = form.querySelector(`input[name="dia_ativo_${dia}"]`)?.checked;
+        if (!ativo) continue;
+        const abre = form.querySelector(`input[name="abre_${dia}"]`)?.value || '';
+        const fecha = form.querySelector(`input[name="fecha_${dia}"]`)?.value || '';
+        const pausaInicio = form.querySelector(`input[name="pausa_inicio_${dia}"]`)?.value || '';
+        const pausaFim = form.querySelector(`input[name="pausa_fim_${dia}"]`)?.value || '';
+        horarios.push({
+          dia,
+          abre,
+          fecha,
+          pausa_inicio: pausaInicio || null,
+          pausa_fim: pausaFim || null,
+        });
+      }
+
+      const res = await saveHorariosVendedor(state.usuario.id, horarios);
+      if (btn) btn.disabled = false;
+
+      if (!res || res.status !== 'sucesso') {
+        showToast(res?.mensagem || 'Não foi possível salvar os horários.');
+        return;
+      }
+
+      state.scheduleEditing = false;
+      showToast(res.mensagem || 'Horário de atendimento salvo!');
+      await loadScheduleFromDb(true);
+      return;
+    }
+
+    if (form.id !== 'formProduto') return;
+    event.preventDefault();
+
+    const btn = document.getElementById('btnSalvarProduto');
+    if (btn) btn.disabled = true;
+
+    const isEdit = state.productModalMode === 'edit';
+    const formData = new FormData(form);
+    formData.append('id_vendedor', String(state.usuario.id));
+
+    const res = await saveProdutoVendedor(formData, isEdit);
+    if (btn) btn.disabled = false;
+
+    if (!res || res.status !== 'sucesso') {
+      showToast(res?.mensagem || 'Não foi possível salvar o produto.');
+      return;
+    }
+
+    state.productModalMode = null;
+    state.editingProductId = null;
+    showToast(res.mensagem || (isEdit ? 'Produto atualizado!' : 'Produto criado!'));
+    await loadProductsFromDb(true);
+  });
+
   window.addEventListener('hashchange', () => {
     state.route = parseRouteFromHash();
     render();
@@ -350,8 +571,12 @@ async function init() {
   registerServiceWorker();
   render();
 
-  // Carrega pedidos reais da loja do vendedor no banco
+  // Carrega pedidos, catálogo, horários, financeiro e carrinhos reais da loja do vendedor no banco
   loadOrdersFromDb(false);
+  loadProductsFromDb(false);
+  loadScheduleFromDb(false);
+  loadFinanceFromDb(false);
+  loadCartMetricsFromDb();
 
   // Sincroniza em segundo plano com a API para garantir o nome atualizado do usuário logado
   const usuarioAtualizado = await fetchUsuarioSessao(state.usuario.id);
