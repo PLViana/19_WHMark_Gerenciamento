@@ -13,22 +13,28 @@ export function renderCatalogoPage(store) {
              <i data-lucide="package" width="24" height="24"></i>
            </div>`;
 
+      const ativo = p.available !== false;
       return `
-        <article class="item-lista ${isOpen ? 'aberto' : ''}">
+        <article class="item-lista ${isOpen ? 'aberto' : ''}" style="${ativo ? '' : 'opacity:0.68'}">
           <div class="item-linha expandivel" data-action="toggle-product-detail" data-id="${escapeHtml(p.id)}">
             ${thumbHtml}
             <div style="flex:1;min-width:0">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                 <strong style="font-size:15px">${escapeHtml(p.name)}</strong>
                 <span class="chip-pilula">${escapeHtml(p.category)}</span>
+                <span class="chip-pilula" style="${ativo ? '' : 'color:var(--cor-perigo)'}">${ativo ? 'Ativo' : 'Inativo'}</span>
                 ${p.duration ? `<span class="chip-pilula">${p.duration} min</span>` : ''}
               </div>
               <div style="font-size:12px;opacity:0.72;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
                 ${escapeHtml(p.description || p.stockLabel || '')}
               </div>
             </div>
-            <div style="text-align:right;flex-shrink:0">
+            <div style="text-align:right;flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:6px" data-no-expand="true">
               <strong class="tabular" style="font-size:15px">${formatCurrency(p.price)}</strong>
+              <label class="switch" aria-label="${ativo ? 'Desativar' : 'Ativar'} ${escapeHtml(p.name)}" title="${ativo ? 'Produto ativo (clique para desativar)' : 'Produto inativo (clique para ativar)'}">
+                <input type="checkbox" ${ativo ? 'checked' : ''} data-action="toggle-product" data-id="${escapeHtml(p.id)}" />
+                <span class="slider"></span>
+              </label>
             </div>
           </div>
 

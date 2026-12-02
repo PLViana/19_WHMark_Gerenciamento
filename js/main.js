@@ -5,7 +5,11 @@ import { renderCatalogoPage } from './pages/catalogo.js';
 import { renderConfiguracoesPage } from './pages/configuracoes.js';
 import { renderDashboardPage } from './pages/dashboard.js';
 import { renderFinanceiroPage } from './pages/financeiro.js';
-import { renderPedidosPage } from './pages/pedidos.js';
+import {
+  contarFiltrosAtivos,
+  renderPedidosListHtml,
+  renderPedidosPage,
+} from './pages/pedidos.js';
 import { renderVitrinePage } from './pages/vitrine.js';
 import {
   deleteProdutoVendedor,
@@ -17,6 +21,7 @@ import {
   fetchProdutosVendedor,
   fetchStores,
   fetchUsuarioSessao,
+  getStorePublicUrl,
   patchOrderStatus,
   patchProductAvailability,
   patchStoreOpen,
@@ -101,12 +106,12 @@ function render() {
 
 async function copyStoreLink() {
   const store = getActiveStore();
-  const url = `https://${store.slug}`;
+  const url = getStorePublicUrl(store);
   try {
     await navigator.clipboard.writeText(url);
-    showToast(`Link copiado: ${store.slug}`);
+    showToast(`Link copiado: ${url}`);
   } catch {
-    showToast(`Link da vitrine: ${store.slug}`);
+    showToast(`Link da vitrine: ${url}`);
   }
 }
 
@@ -256,6 +261,27 @@ async function updateOrderStatus(orderId, nextStatusCode, codigo = '') {
 
 function bindEvents() {
   document.addEventListener('input', (event) => {
+    const orderFilterKey = event.target.getAttribute('data-order-filter');
+    if (orderFilterKey) {
+      state.orderFilters[orderFilterKey] = event.target.value;
+      const container = document.getElementById('ordersListContainer');
+      if (container) {
+        container.innerHTML = renderPedidosListHtml(getActiveStore());
+        if (window.lucide) window.lucide.createIcons();
+      }
+      const qtdAtivos = contarFiltrosAtivos(state.orderFilters);
+      const badge = document.getElementById('orderFilterBadge');
+      if (badge) {
+        badge.textContent = qtdAtivos > 0 ? `${qtdAtivos} ativo${qtdAtivos > 1 ? 's' : ''}` : '';
+        badge.style.display = qtdAtivos > 0 ? '' : 'none';
+      }
+      const btnClear = document.getElementById('btnClearOrderFilters');
+      if (btnClear) {
+        btnClear.style.display = qtdAtivos > 0 ? '' : 'none';
+      }
+      return;
+    }
+
     const key = event.target.getAttribute('data-theme-key');
     if (!key) return;
     const hex = event.target.value;
@@ -376,6 +402,7 @@ function bindEvents() {
       state.scheduleEditing = !state.scheduleEditing;
       render();
     } else if (action === 'toggle-product-detail') {
+      if (event.target.closest('[data-no-expand="true"]')) return;
       const id = actionEl.getAttribute('data-id');
       state.expandedProductId = state.expandedProductId === id ? null : id;
       render();
@@ -410,6 +437,18 @@ function bindEvents() {
       await loadProductsFromDb(true);
     } else if (action === 'filter-orders') {
       state.orderFilter = actionEl.getAttribute('data-filter');
+      render();
+    } else if (action === 'toggle-order-filters') {
+      state.orderFiltersOpen = !state.orderFiltersOpen;
+      render();
+    } else if (action === 'clear-order-filters') {
+      state.orderFilters = {
+        dataInicio: '',
+        dataFim: '',
+        codigo: '',
+        cliente: '',
+        produto: '',
+      };
       render();
     } else if (action === 'save-theme') {
       const store = getActiveStore();
@@ -466,6 +505,11 @@ function bindEvents() {
         product.available = event.target.checked;
         render();
         await patchProductAvailability(state.usuario.id, store.id, productId, product.available);
+        showToast(
+          product.available
+            ? `"${product.name}" ativado no catálogo.`
+            : `"${product.name}" desativado no catálogo.`
+        );
       }
     } else if (action === 'toggle-auto-accept') {
       state.autoAccept = event.target.checked;

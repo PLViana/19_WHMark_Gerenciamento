@@ -50,13 +50,11 @@ export async function fetchLojaVendedor(idVendedor) {
   return null;
 }
 
-function gerarSlug(nome) {
-  const limpo = String(nome || 'minha-loja')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '');
-  return `loja.vc/${limpo || 'minhaloja'}`;
+const URL_MARKETPLACE_LOJA = 'https://kenzobr.github.io/WHMark/loja_dados.html?id=';
+
+export function getStorePublicUrl(store) {
+  const idLoja = store?.dbData?.id ?? store?.id ?? '';
+  return `${URL_MARKETPLACE_LOJA}${encodeURIComponent(String(idLoja))}`;
 }
 
 export async function fetchStores(idUser) {
@@ -71,6 +69,7 @@ export async function fetchStores(idUser) {
       .map((lojaDb) => {
         const base = JSON.parse(JSON.stringify(template));
         const nomeLoja = lojaDb.nome || base.name;
+        const publicUrl = `${URL_MARKETPLACE_LOJA}${encodeURIComponent(String(lojaDb.id))}`;
         return {
           ...base,
           id: String(lojaDb.id),
@@ -78,7 +77,8 @@ export async function fetchStores(idUser) {
           name: nomeLoja,
           groupName: lojaDb.categoria || lojaDb.especialidade || base.groupName,
           initials: gerarIniciais(nomeLoja),
-          slug: gerarSlug(nomeLoja),
+          slug: publicUrl,
+          publicUrl,
           logo: lojaDb.logo || '',
           tema: normalizarTema(lojaDb),
           fromDb: true,
@@ -145,6 +145,8 @@ export async function fetchPedidosVendedor(idVendedor, status = 0) {
         id: `#${p.id}`,
         rawId: Number(p.id),
         customer: p.cliente?.nome || 'Cliente removido',
+        customerEmail: p.cliente?.email || '',
+        phone: p.cliente?.telefone || '',
         items: resumoItens,
         itensDetalhados: itensArr,
         total: Number(p.total || 0),
@@ -213,6 +215,24 @@ export async function fetchCategoriasProdutos() {
   return [];
 }
 
+function lerStatusProdutosLocal(idVendedor) {
+  try {
+    return JSON.parse(localStorage.getItem(`produtos_ativos_${idVendedor}`) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function salvarStatusProdutoLocal(idVendedor, productId, available) {
+  try {
+    const mapa = lerStatusProdutosLocal(idVendedor);
+    mapa[String(productId)] = Boolean(available);
+    localStorage.setItem(`produtos_ativos_${idVendedor}`, JSON.stringify(mapa));
+  } catch {
+    // Sem acesso ao localStorage
+  }
+}
+
 export async function fetchProdutosVendedor(idVendedor) {
   if (!idVendedor) return null;
   try {
@@ -225,12 +245,22 @@ export async function fetchProdutosVendedor(idVendedor) {
       };
     }
 
+    const statusLocal = lerStatusProdutosLocal(idVendedor);
+
     const produtos = res.dados.map((p) => {
       const imagemRel = p.imagem || '';
       const imageUrl =
         imagemRel && typeof window.API === 'function' ? window.API(imagemRel) : imagemRel;
+      const temAtivoNoBanco = p.ativo !== undefined && p.ativo !== null && p.ativo !== '';
+      const idStr = String(p.id);
+      const available = temAtivoNoBanco
+        ? Number(p.ativo) === 1
+        : statusLocal[idStr] !== undefined
+          ? Boolean(statusLocal[idStr])
+          : true;
+
       return {
-        id: String(p.id),
+        id: idStr,
         rawId: Number(p.id),
         idCategoria: Number(p.id_categoria || 0),
         category: p.categoria || 'Sem categoria',
@@ -245,7 +275,7 @@ export async function fetchProdutosVendedor(idVendedor) {
             ? Number(p.duracao)
             : null,
         stockLabel: p.descricao || '',
-        available: true,
+        available,
         fromDb: true,
       };
     });
@@ -381,8 +411,27 @@ export async function fetchProdutosNoCarrinho(idVendedor) {
   };
 }
 
-export async function patchProductAvailability(_idUser, _storeId, _productId, _available) {
-  return { status: 'sucesso' };
+export async function patchProductAvailability(idUser, _storeId, productId, available) {
+  salvarStatusProdutoLocal(idUser, productId, available);
+
+  try {
+    const res = await postApi('api/vendedor/produtos/alternar_status_produto.php', {
+      id_vendedor: idUser,
+      id_produto: Number(String(productId).replace(/\D/g, '')) || productId,
+      ativo: available ? 1 : 0,
+    });
+    if (res && res.status === 'sucesso') {
+      return res;
+    }
+  } catch {
+    // Endpoint opcional no servidor remoto; status já salvo no localStorage
+  }
+
+  return {
+    status: 'sucesso',
+    localOnly: true,
+    mensagem: available ? 'Produto ativado!' : 'Produto desativado!',
+  };
 }
 
 export async function patchStoreTheme(idUser, store, tema) {
