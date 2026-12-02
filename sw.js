@@ -1,6 +1,7 @@
 const CACHE_NAME = 'whmark-pwa-v8';
 const APP_SHELL = [
   './',
+  './painel.html',
   './index.html',
   './painel.html',
   './manifest.webmanifest',
