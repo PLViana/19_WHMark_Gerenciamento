@@ -54,7 +54,7 @@ const PAGE_RENDERERS = {
 function garantirSessao() {
   const usuario = getUsuarioLogado();
   if (!usuario || !usuario.id || usuario.tipo !== 'vendedor') {
-    window.location.replace('login.html');
+    window.location.replace('index.html');
     return null;
   }
   state.usuario = usuario;
@@ -322,7 +322,8 @@ function bindEvents() {
       } else {
         localStorage.removeItem('loja');
         localStorage.removeItem('usuario');
-        window.top.location = 'login.html';
+        localStorage.removeItem('tema_ultimo');
+        window.top.location = 'index.html';
       }
     } else if (action === 'close-modals') {
       state.storeModalOpen = false;

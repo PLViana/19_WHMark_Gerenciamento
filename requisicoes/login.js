@@ -32,7 +32,7 @@ function POST_LOGIN() {
                 CARREGAR.removeClass("login-error").text(RESPOSTA.mensagem || "Login realizado com sucesso!");
 
                 setTimeout(function () {
-                    window.location.href = "index.html";
+                    window.location.href = "painel.html";
                 }, 1000);
             } else {
                 CARREGAR.addClass("login-error").text(RESPOSTA.mensagem || "Não foi possível realizar o login.");
